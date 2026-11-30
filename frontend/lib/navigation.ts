@@ -13,6 +13,7 @@ export type NavGroup = {
 
 export const MODULES = [
   { code: "PLANT", label: "Whole plant", href: "/dashboard" },
+  { code: "CWIR", label: "Casting machines", href: "/asset-intelligence/cwir" },
   { code: "FMIR", label: "Finishing Mill · DSR", href: "/fmir" },
   { code: "RMIR", label: "Roughing Mill", href: "/rmir" },
   { code: "MIR", label: "Motors", href: "/mir" },
@@ -98,6 +99,7 @@ const SSIR: NavGroup[] = [
 const PLANT: NavGroup[] = [
   { name: "Overview", items: [{ name: "Plant dashboard", href: "/dashboard", icon: Home }, { name: "Equipment explorer", href: "/equipment", icon: Factory }] },
   { name: "Registers", items: [
+    { name: "Casting machines", href: "/asset-intelligence/cwir", icon: Factory },
     { name: "FMIR · Finishing Mill (DSR)", href: "/fmir", icon: Factory },
     { name: "RMIR · Roughing Mill", href: "/rmir", icon: Wrench },
     { name: "MIR · Motors", href: "/mir", icon: Gauge },
@@ -114,6 +116,7 @@ const PLANT: NavGroup[] = [
 
 export function groupsFor(module: string): NavGroup[] {
   if (module === "PLANT") return PLANT;
+  if (module === "CWIR") return [{ name: "Casting machines", items: [{ name: "Casting machine register", href: "/asset-intelligence/cwir", icon: Factory }, { name: "Equipment and components", href: "/equipment?register=CWIR", icon: Wrench }] }];
   if (module === "RMIR") return RMIR;
   if (module === "MIR") return MIR;
   if (module === "DIR") return DIR;
@@ -128,7 +131,7 @@ export const storageModule = (code: string) => code.toUpperCase() === "FMIR" ? "
 
 export function moduleForPath(pathname: string, requested?: string | null): string {
   if (FMIR_PATHS.some(path => matchesPath(pathname, path))) return "FMIR";
-  for (const code of ["RMIR", "MIR", "DIR", "SSIR"]) {
+  for (const code of ["CWIR", "RMIR", "MIR", "DIR", "SSIR"]) {
     if (matchesPath(pathname, "/" + code.toLowerCase()) || matchesPath(pathname, "/asset-intelligence/" + code.toLowerCase())) return code;
   }
   if (/^\/asset-intelligence\/(dsir|fmir)(\/|$)/i.test(pathname)) return "FMIR";
