@@ -12,17 +12,17 @@ Do not issue commands that directly mutate the database.
 
 
 def ask_groq(question: str, context: str | None = None) -> str:
-    api_key = os.getenv("GROQ_API_KEY")
-    model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    api_key = os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or os.getenv("GROQ_API_KEY")
+    model = os.getenv("XAI_MODEL") or os.getenv("GROK_MODEL") or "grok-4.3"
     if not api_key:
-        raise RuntimeError("GROQ_API_KEY is not configured")
+        raise RuntimeError("XAI_API_KEY is not configured")
 
     user_message = question.strip()
     if context:
         user_message = f"Plant context:\n{context.strip()}\n\nQuestion:\n{user_message}"
 
     response = requests.post(
-        "https://api.groq.com/openai/v1/chat/completions",
+        "https://api.x.ai/v1/chat/completions",
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -33,7 +33,7 @@ def ask_groq(question: str, context: str | None = None) -> str:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_message},
             ],
-            "temperature": 0.2,
+            
             "max_tokens": 1200,
         },
         timeout=45,
