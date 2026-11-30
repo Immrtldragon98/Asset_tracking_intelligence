@@ -10,6 +10,7 @@ router = APIRouter()
 
 
 MODULES = [
+    {"code": "CWIR", "name": "Casting Wheels Register", "short_name": "CWIR", "area": "Cast House", "description": "Casting, tension, press and auxiliary wheels across WRM 1–4. Life targets are planning expectations; installation dates remain pending."},
     {"code": "DSIR", "name": "Finishing Mill Intelligent Register", "short_name": "FMIR", "area": "Finishing Mill", "description": "Stand lifecycle, condition, campaign life, components and reliability."},
     {"code": "RMIR", "name": "Roughing Mill Intelligent Register", "short_name": "RMIR", "area": "Roughing Mill", "description": "Roughing mill stands and connected gearboxes, shafts, couplers, motors and drives."},
     {"code": "MIR", "name": "Motor Intelligent Register", "short_name": "MIR", "area": "Plant-wide", "description": "Motor identity, operating history, maintenance and failure intelligence."},
@@ -104,6 +105,9 @@ def get_module_assets(module_code: str, db: Session = Depends(get_db)):
                 "name": a.name,
                 "asset_type": a.asset_type,
                 "position": a.position,
+                "location": a.location,
+                "notes": a.notes,
+                "expected_life_months": {"PRESS_WHEEL": 6, "TENSION_WHEEL": 9, "CASTING_WHEEL": 12}.get(a.asset_type) if a.module_code == "CWIR" else None,
                 "status": a.status,
                 "installation_date": a.installation_date,
                 "criticality": a.criticality,
