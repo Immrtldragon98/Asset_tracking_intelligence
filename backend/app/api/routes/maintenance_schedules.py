@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.maintenance_schedule import MaintenanceSchedule
+from app.auth.dependencies import require_admin
+from app.models.user import User
 
 router = APIRouter()
-MODULES = {"ALL", "DSIR", "RMIR", "MIR", "DIR", "SSIR"}
+MODULES = {"ALL", "DSIR", "RMIR", "MIR", "DIR", "SSIR", "CWIR", "GENERAL"}
 TYPES = {"PM_OFFLINE", "BELT_CHANGE", "SHUTDOWN", "INSPECTION", "OVERHAUL", "OTHER"}
 STATUSES = {"PLANNED", "APPROVED", "IN_PROGRESS", "COMPLETED", "DEFERRED", "CANCELLED"}
 
@@ -69,8 +71,8 @@ def list_schedules(module: Optional[str] = None, status: Optional[str] = None, d
 
 
 @router.post("")
-def create_schedule(payload: ScheduleInput, db: Session = Depends(get_db)):
-    row = MaintenanceSchedule(**payload.model_dump())
+def create_schedule(payload: ScheduleInput, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    row = MaintenanceSchedule(**payload.model_dump(), created_by=admin.username)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -78,7 +80,7 @@ def create_schedule(payload: ScheduleInput, db: Session = Depends(get_db)):
 
 
 @router.put("/{schedule_id}")
-def update_schedule(schedule_id: int, payload: ScheduleInput, db: Session = Depends(get_db)):
+def update_schedule(schedule_id: int, payload: ScheduleInput, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     row = db.get(MaintenanceSchedule, schedule_id)
     if not row:
         raise HTTPException(status_code=404, detail="Maintenance schedule not found")
@@ -90,7 +92,7 @@ def update_schedule(schedule_id: int, payload: ScheduleInput, db: Session = Depe
 
 
 @router.patch("/{schedule_id}/status")
-def update_status(schedule_id: int, status: str, db: Session = Depends(get_db)):
+def update_status(schedule_id: int, status: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     row = db.get(MaintenanceSchedule, schedule_id)
     if not row:
         raise HTTPException(status_code=404, detail="Maintenance schedule not found")
@@ -104,7 +106,7 @@ def update_status(schedule_id: int, status: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/{schedule_id}")
-def delete_schedule(schedule_id: int, db: Session = Depends(get_db)):
+def delete_schedule(schedule_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     row = db.get(MaintenanceSchedule, schedule_id)
     if not row:
         raise HTTPException(status_code=404, detail="Maintenance schedule not found")

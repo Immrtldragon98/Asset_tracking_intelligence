@@ -15,6 +15,7 @@ router = APIRouter()
 
 
 MODULES = [
+    {"code": "GENERAL", "name": "General Equipment Register", "short_name": "GENERAL", "area": "Plant-wide", "description": "Equipment and components of any type."},
     {"code": "CWIR", "name": "Casting Wheels Register", "short_name": "CWIR", "area": "Cast House", "description": "Casting, tension, press and auxiliary wheels across WRM 1–4. Life targets are planning expectations; installation dates remain pending."},
     {"code": "DSIR", "name": "Finishing Mill Intelligent Register", "short_name": "FMIR", "area": "Finishing Mill", "description": "Stand lifecycle, condition, campaign life, components and reliability."},
     {"code": "RMIR", "name": "Roughing Mill Intelligent Register", "short_name": "RMIR", "area": "Roughing Mill", "description": "Roughing mill stands and connected gearboxes, shafts, couplers, motors and drives."},
@@ -170,3 +171,25 @@ def create_equipment(payload: EquipmentCreate, db: Session = Depends(get_db), ad
         raise HTTPException(409, "Equipment tag already exists or parent changed; refresh and retry")
     db.refresh(asset)
     return {"id": asset.id, "asset_code": asset.asset_code, "name": asset.name}
+
+
+class LineCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+
+@router.post("/lines", status_code=201)
+def create_line(payload: LineCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    from app.models.line import Line
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(422, "Location name is required")
+    if db.query(Line).filter(Line.name == name).first():
+        raise HTTPException(409, "Line / location already exists")
+    row = Line(name=name)
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Line / location already exists")
+    db.refresh(row)
+    return {"id":row.id,"name":row.name}

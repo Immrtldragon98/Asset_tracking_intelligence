@@ -10,12 +10,12 @@ import { useWorkspaceResource } from "@/hooks/useWorkspaceResource";
 import { useWorkspaceUser } from "@/hooks/useWorkspaceUser";
 
 type Schedule={id:number;title:string;module_code:string;schedule_type:string;line_name?:string;equipment?:string;start_at:string;end_at?:string;status:string;assigned_to?:string;impact?:string;work_scope?:string;remarks?:string};
-const modules=["ALL","CWIR","DSIR","RMIR","MIR","DIR","SSIR"];
+const modules=["ALL","GENERAL","CWIR","DSIR","RMIR","MIR","DIR","SSIR"];
 const statuses=["PLANNED","APPROVED","IN_PROGRESS","COMPLETED","DEFERRED","CANCELLED"];
 const empty={title:"",module_code:"ALL",schedule_type:"PM_OFFLINE",line_name:"",equipment:"",start_at:"",end_at:"",status:"PLANNED",assigned_to:"",impact:"",work_scope:"",remarks:""};
 const when=(value?:string)=>value&&!Number.isNaN(new Date(value).getTime())?new Date(value).toLocaleString("en-IN"):"Not recorded";
 function MaintenanceWorkspace(){
-  const {params,update}=useWorkspaceQuery(),{editable}=useWorkspaceUser();
+  const {params,update}=useWorkspaceQuery(),{admin:editable}=useWorkspaceUser();
   const requested=storageModule(params.get("module")||"ALL"), module=modules.includes(requested)?requested:"ALL";
   const status=params.get("status")||"ALL", query=params.get("q")||"", id=Number(params.get("job")), adding=params.get("new")==="1";
   const records=useWorkspaceResource<{schedules:Schedule[]}>("/maintenance-schedules?module="+module);

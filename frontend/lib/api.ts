@@ -32,7 +32,8 @@ async function request(endpoint: string, options: RequestInit) {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.detail || `API request failed with status ${response.status}`);
+    const detail = errorData.detail;
+    throw new Error(typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map((e: any) => `${e.loc?.slice(1).join(".") || "Input"}: ${e.msg}`).join("; ") : `API request failed with status ${response.status}`);
   }
 
   const contentType = response.headers.get("content-type") || "";
