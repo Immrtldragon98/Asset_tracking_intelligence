@@ -47,6 +47,7 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
     const result = await request(endpoint, options);
     // Any write can change dashboard/planning/history, so invalidate all short-lived reads.
     clearReadCache();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("ati-data-changed"));
     return result;
   }
 

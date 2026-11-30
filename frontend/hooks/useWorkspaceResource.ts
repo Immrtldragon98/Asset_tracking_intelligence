@@ -20,5 +20,6 @@ export function useWorkspaceResource<T>(endpoint: string | null) {
     } finally { window.clearTimeout(timer); if (version.current === request) setLoading(false); }
   }, [endpoint]);
   useEffect(() => { setData(null); void load(); return () => { version.current++; }; }, [load]);
+  useEffect(() => { const refresh = () => { void load(true); }; window.addEventListener("ati-data-changed", refresh); window.addEventListener("focus", refresh); return () => { window.removeEventListener("ati-data-changed", refresh); window.removeEventListener("focus", refresh); }; }, [load]);
   return { data, error, loading, reload: () => load(true) };
 }
