@@ -1,4 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from datetime import date
+from sqlalchemy.exc import IntegrityError
+from app.auth.dependencies import require_admin
+from app.models.user import User
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -119,3 +124,49 @@ def get_module_assets(module_code: str, db: Session = Depends(get_db)):
             for a in assets
         ],
     }
+
+
+class EquipmentCreate(BaseModel):
+    asset_code: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=160)
+    asset_type: str = Field(min_length=1, max_length=60)
+    module_code: str = Field(min_length=1, max_length=20)
+    location: str = Field(min_length=1, max_length=120)
+    area: str | None = Field(default=None, max_length=100)
+    manufacturer: str | None = Field(default=None, max_length=120)
+    model: str | None = Field(default=None, max_length=120)
+    installation_date: date | None = None
+    parent_id: int | None = Field(default=None, gt=0)
+    notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("asset_code", "name", "asset_type", "module_code", "location")
+    @classmethod
+    def nonblank(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Must not be blank")
+        return value
+
+
+@router.post("/equipment", status_code=201)
+def create_equipment(payload: EquipmentCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    values = payload.model_dump()
+    values["asset_code"] = values["asset_code"].upper()
+    values["asset_type"] = values["asset_type"].upper().replace(" ", "_")
+    values["module_code"] = values["module_code"].upper()
+    if values["module_code"] not in {m["code"] for m in MODULES}:
+        raise HTTPException(422, "Select an existing register")
+    if payload.parent_id and not db.get(AssetRegistry, payload.parent_id):
+        raise HTTPException(422, "Parent equipment does not exist")
+    if db.query(AssetRegistry).filter(AssetRegistry.asset_code == values["asset_code"]).first():
+        raise HTTPException(409, "Equipment tag already exists")
+    values["notes"] = ((values["notes"] or "") + f"\nRegistered by {admin.username}. Runtime history not yet verified.").strip()
+    asset = AssetRegistry(**values, status="REGISTERED")
+    db.add(asset)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Equipment tag already exists or parent changed; refresh and retry")
+    db.refresh(asset)
+    return {"id": asset.id, "asset_code": asset.asset_code, "name": asset.name}

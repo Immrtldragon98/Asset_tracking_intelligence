@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import EquipmentCreate from "@/components/equipment-create";
 import { Suspense, useMemo } from "react";
 import { ArrowLeft, ChevronRight, Search, RefreshCw } from "lucide-react";
 import StandDetails from "@/components/stand/StandDetails";
@@ -40,6 +41,7 @@ function EquipmentWorkspace() {
 
   return <main className="enterprise-page">
     <header className="enterprise-heading"><div><div className="dsr-kicker">Plant → Line → Equipment</div><h1>Equipment explorer</h1><p>Find a physical position, then inspect its installed equipment and recorded relationships.</p></div><button className="dsr-btn" onClick={() => { void lines.reload(); void catalog.reload(); }}><RefreshCw size={15}/>Refresh</button></header>
+    <EquipmentCreate onCreated={() => { void catalog.reload(); }} />
     <div className="workspace-toolbar">
       <label><span>Line / location</span><select className="input-class" value={line} onChange={e => update({ line: e.target.value, stand: null, asset: null })}><option value="">Whole plant</option>{lines.data?.map(row => <option key={row.id} value={row.name}>{row.name}</option>)}<option value="__unassigned">Location not recorded</option></select></label>
       <label><span>Register view</span><select className="input-class" value={register} onChange={e => update({ register: e.target.value, stand: null, asset: null })}>{["ALL","FMIR","RMIR","MIR","DIR","SSIR"].map(code => <option key={code}>{code}</option>)}</select></label>
