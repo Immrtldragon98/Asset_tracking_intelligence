@@ -54,10 +54,12 @@ def _asset_context(asset: AssetRegistry, db: Session) -> str:
 
 @router.post("/chat", response_model=AssistantResponse)
 def chat(request: AssistantRequest, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    model = __import__("os").getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    model = os.getenv("XAI_MODEL") or os.getenv("GROK_MODEL") or "grok-4.3"
     snapshot = DashboardService(db).get_plant_dashboard()
     plant_context = json.dumps(snapshot, default=str)
     context = "Current recorded installations (elapsed campaign time is not verified operating runtime):\n" + plant_context
+    wheels = db.query(AssetRegistry).filter(AssetRegistry.module_code == "CWIR").all()
+    context += "\nRegistered wheels (targets are planning assumptions; missing dates mean remaining life is unknown):\n" + json.dumps([{"code": a.asset_code, "location": a.location, "status": a.status, "installation_date": a.installation_date, "notes": a.notes} for a in wheels], default=str)
     if request.context:
         context += "\nUser-supplied context (unverified):\n" + request.context
 
@@ -74,8 +76,8 @@ def chat(request: AssistantRequest, db: Session = Depends(get_db), _: User = Dep
             f"{context}\n\n" if context else ""
         ) + "Asset relationship context:\n" + relationship_context
 
-    if not os.getenv("GROQ_API_KEY"):
-        raise HTTPException(503, "AI assistant needs a server-side GROQ_API_KEY. Plant data remains available on the dashboard.")
+    if not (os.getenv("XAI_API_KEY") or os.getenv("GROK_API_KEY") or os.getenv("GROQ_API_KEY")):
+        raise HTTPException(503, "AI assistant needs a server-side XAI_API_KEY. Plant data remains available on the dashboard.")
     try:
         answer = ask_groq(request.question, context)
     except (requests.RequestException, RuntimeError, ValueError):
