@@ -19,7 +19,7 @@ from app.models.pm_activity import PMActivity
 from app.services.groq_ai import ask_groq
 
 router = APIRouter()
-MODULES = {"ALL", "DSIR", "RMIR", "MIR", "DIR", "SSIR"}
+MODULES = {"ALL", "DSIR", "RMIR", "MIR", "DIR", "SSIR", "CWIR", "GENERAL"}
 EVENT_TYPES = {"MAINTENANCE", "BREAKDOWN", "INSPECTION", "REPAIR", "COMPONENT_CHANGE", "STAND_CHANGE", "PM", "OBSERVATION", "OTHER"}
 COMPONENT_TYPES = {"STAND", "ROLL", "ENTRY_GUIDE", "GEARBOX", "GB", "MOTOR", "FLOATING_SHAFT", "COUPLER", "COUPLER_MOTOR_SIDE", "COUPLER_GB_SIDE", "BEARING", "OIL_SEAL", "SLEEVE", "SHAFT", "SCREW_SHAFT", "DRIVE", "VFD", "WINDING", "PUMP", "OTHER"}
 
@@ -45,10 +45,11 @@ class ComponentInput(BaseModel):
     @model_validator(mode="after")
     def validate_values(self):
         self.module_code = self.module_code.strip().upper()
+        if self.module_code == "FMIR": self.module_code = "DSIR"
         self.component_type = self.component_type.strip().upper().replace(" ", "_")
         if self.module_code not in MODULES - {"ALL"}:
-            raise ValueError("Select DSIR, RMIR, MIR, DIR or SSIR")
-        if self.component_type not in COMPONENT_TYPES:
+            raise ValueError("Select an existing register")
+        if not self.component_type or len(self.component_type) > 80:
             raise ValueError("Unsupported component type")
         if self.removed_on and self.removed_on < self.installed_on:
             raise ValueError("Removed date cannot be before installed date")
@@ -84,6 +85,7 @@ class EventInput(BaseModel):
     @model_validator(mode="after")
     def validate_values(self):
         self.module_code = self.module_code.strip().upper()
+        if self.module_code == "FMIR": self.module_code = "DSIR"
         self.event_type = self.event_type.strip().upper()
         self.verification_status = self.verification_status.strip().upper()
         if self.module_code not in MODULES - {"ALL"}:
@@ -172,7 +174,7 @@ def list_events(module: str = "ALL", line: Optional[str] = None, position: Optio
         if line: legacy_q = legacy_q.filter(Line.name == line.upper())
         if position: legacy_q = legacy_q.filter(Position.position_number == position)
         for ev, pos, ln, installed in legacy_q.order_by(StandChangeEvent.changed_at.desc()).limit(300).all():
-            legacy_module = "RMIR" if ln.name.upper().startswith("WRM") else "DSIR"
+            legacy_module = "DSIR"
             if module.upper() not in {"ALL", legacy_module}: continue
             results.append({
                 "id": -1000000 - ev.id, "module_code": legacy_module, "event_at": ev.changed_at.isoformat(),
@@ -191,7 +193,7 @@ def list_events(module: str = "ALL", line: Optional[str] = None, position: Optio
         if line: pm_q = pm_q.filter(PMActivity.line_name == line.upper())
         if position: pm_q = pm_q.filter(PMActivity.position_number == position)
         for pm in pm_q.order_by(PMActivity.planned_date.desc(), PMActivity.id.desc()).limit(300).all():
-            legacy_module = "RMIR" if (pm.line_name or "").upper().startswith("WRM") else "DSIR"
+            legacy_module = "DSIR"
             if module.upper() not in {"ALL", legacy_module}: continue
             if component and (pm.component or "").upper().replace(" ", "_") != component.upper().replace(" ", "_"):
                 continue
