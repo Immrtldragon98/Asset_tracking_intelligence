@@ -177,3 +177,47 @@ def create_line(payload: LineCreate, db: Session = Depends(get_db), admin: User 
         raise HTTPException(409, "Line / location already exists")
     db.refresh(row)
     return {"id":row.id,"name":row.name}
+
+
+class MultiLineEquipmentCreate(BaseModel):
+    equipment: EquipmentCreate
+    line_ids: list[int] = Field(default_factory=list)
+    all_lines: bool = False
+
+@router.post("/equipment/bulk", status_code=201)
+def create_equipment_bulk(payload: MultiLineEquipmentCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    from app.models.line import Line
+    if payload.all_lines == bool(payload.line_ids):
+        raise HTTPException(422, "Select all lines or specific line IDs")
+    if payload.equipment.parent_id is not None:
+        raise HTTPException(422, "Bulk parent mapping must be specified per line")
+    query = db.query(Line)
+    if not payload.all_lines:
+        query = query.filter(Line.id.in_(payload.line_ids))
+    lines = query.order_by(Line.id).all()
+    if not lines or (not payload.all_lines and len(lines) != len(set(payload.line_ids))):
+        raise HTTPException(422, "Invalid line selection")
+    values = payload.equipment.model_dump()
+    values["module_code"] = values["module_code"].upper()
+    if values["module_code"] == "FMIR":
+        values["module_code"] = "DSIR"
+    if values["module_code"] not in {m["code"] for m in MODULES}:
+        raise HTTPException(422, "Select an existing register")
+    values["asset_type"] = values["asset_type"].upper().replace(" ", "_")
+    rows = []
+    for line in lines:
+        code = f'{values["asset_code"].upper()}-L{line.id}'
+        if len(code) > 80:
+            raise HTTPException(422, "Generated equipment tag exceeds 80 characters")
+        row_values = {**values, "asset_code": code, "location": line.name,
+                      "notes": ((values["notes"] or "") + f"\\nRegistered by {admin.username}").strip()}
+        rows.append(AssetRegistry(**row_values, status="REGISTERED"))
+    try:
+        db.add_all(rows)
+        db.flush()
+        result = [{"id": row.id, "asset_code": row.asset_code, "location": row.location} for row in rows]
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Duplicate equipment tag; no equipment was created")
+    return {"created": len(result), "assets": result}
