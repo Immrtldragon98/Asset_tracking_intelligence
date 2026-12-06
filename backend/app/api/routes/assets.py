@@ -50,39 +50,23 @@ def get_asset_overview(db: Session = Depends(get_db)):
     }
 
 
-RUNNING_CONFIG = {
-    "DSIR": {
-        "module": "DSIR",
-        "area": "Finishing Mill",
-        "lines": {
-            "WRM1": ["1B", "2B", "3B", "4A", "5C", "6.1", "7B", "8B", "9D", "10C"],
-            "WRM2": ["1.1", "2.1", "3E", "4.1", "5B", "6A", "7A", "8E", "9", "10.1"],
-            "WRM3": ["1B", "2B", "3B", "4A", "5C", "6.1", "7B", "8B", "9D", "10C"],
-        },
-    },
-    "RMIR": {
-        "module": "RMIR",
-        "area": "Roughing Mill",
-        "lines": {
-            "WRM1": ["1A", "2A", "3A", "4A", "5A"],
-            "WRM2": ["1B", "2B", "3B", "4B", "5B"],
-            "WRM3": ["1C", "2C", "3C", "4C", "5C"],
-        },
-    },
-}
-
-
 @router.get("/running-config/{module_code}")
-def get_running_config(module_code: str):
+def get_running_config(module_code: str, db: Session = Depends(get_db)):
+    from app.models.line import Line
+    from app.services.dashboard_service import DashboardService
     code = "DSIR" if module_code.upper() == "FMIR" else module_code.upper()
-    config = RUNNING_CONFIG.get(code)
-    if not config:
-        return {"module": code, "area": None, "lines": {}, "total_running": 0}
-    return {
-        **config,
-        "total_running": sum(len(values) for values in config["lines"].values()),
-        "updated_at": "2026-10-08",
-    }
+    lines = {line.name: [] for line in db.query(Line).order_by(Line.id).all()}
+    if code == "DSIR":
+        for line in DashboardService(db).get_plant_dashboard():
+            lines[line["name"]] = [p["current_stand"]["code"] for p in line["positions"] if p["current_stand"]]
+        verified = True
+    else:
+        # Registry status alone does not establish a current installation.
+        verified = False
+    return {"module": code, "area": next((m["area"] for m in MODULES if m["code"] == code), None),
+            "lines": lines, "total_running": sum(map(len, lines.values())) if verified else None,
+            "updated_at": None, "installation_data_available": verified,
+            "runtime_verified": False}
 
 
 @router.get("/catalog")
