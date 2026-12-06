@@ -74,6 +74,20 @@ def get_asset_catalog(db: Session = Depends(get_db)):
     return AssetCatalogService(AssetCatalogRepository(db)).get_catalog()
 
 
+@router.get("/hierarchy")
+def get_equipment_hierarchy(db: Session = Depends(get_db)):
+    from app.models.line import Line
+    lines = db.query(Line).order_by(Line.id).all()
+    assets = db.query(AssetRegistry).order_by(AssetRegistry.id).all()
+    return {"lines": [{"id": line.id, "name": line.name,
+                       "asset_count": sum(a.location == line.name for a in assets)} for line in lines],
+            "assets": [{"id": a.id, "parent_id": a.parent_id, "asset_code": a.asset_code,
+                        "name": a.name, "asset_type": a.asset_type, "module_code": a.module_code,
+                        "location": a.location, "area": a.area, "status": a.status} for a in assets],
+            "total_assets": len(assets),
+            "unmapped_assets": sum(a.location not in {line.name for line in lines} for a in assets)}
+
+
 @router.get("/{module_code}")
 def get_module_assets(module_code: str, db: Session = Depends(get_db)):
     code = "DSIR" if module_code.upper() == "FMIR" else module_code.upper()
@@ -139,10 +153,15 @@ def create_equipment(payload: EquipmentCreate, db: Session = Depends(get_db), ad
     values["asset_code"] = values["asset_code"].upper()
     values["asset_type"] = values["asset_type"].upper().replace(" ", "_")
     values["module_code"] = values["module_code"].upper()
+    if values["module_code"] == "FMIR": values["module_code"] = "DSIR"
     if values["module_code"] not in {m["code"] for m in MODULES}:
         raise HTTPException(422, "Select an existing register")
-    if payload.parent_id and not db.get(AssetRegistry, payload.parent_id):
-        raise HTTPException(422, "Parent equipment does not exist")
+    if payload.parent_id:
+        parent = db.get(AssetRegistry, payload.parent_id)
+        if not parent:
+            raise HTTPException(422, "Parent equipment does not exist")
+        if parent.location != values["location"]:
+            raise HTTPException(422, "Child equipment must share its parent location")
     if db.query(AssetRegistry).filter(AssetRegistry.asset_code == values["asset_code"]).first():
         raise HTTPException(409, "Equipment tag already exists")
     values["notes"] = ((values["notes"] or "") + f"\nRegistered by {admin.username}. Runtime history not yet verified.").strip()
@@ -177,3 +196,47 @@ def create_line(payload: LineCreate, db: Session = Depends(get_db), admin: User 
         raise HTTPException(409, "Line / location already exists")
     db.refresh(row)
     return {"id":row.id,"name":row.name}
+
+
+class MultiLineEquipmentCreate(BaseModel):
+    equipment: EquipmentCreate
+    line_ids: list[int] = Field(default_factory=list)
+    all_lines: bool = False
+
+@router.post("/equipment/bulk", status_code=201)
+def create_equipment_bulk(payload: MultiLineEquipmentCreate, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    from app.models.line import Line
+    if payload.all_lines == bool(payload.line_ids):
+        raise HTTPException(422, "Select all lines or specific line IDs")
+    if payload.equipment.parent_id is not None:
+        raise HTTPException(422, "Bulk parent mapping must be specified per line")
+    query = db.query(Line)
+    if not payload.all_lines:
+        query = query.filter(Line.id.in_(payload.line_ids))
+    lines = query.order_by(Line.id).all()
+    if not lines or (not payload.all_lines and len(lines) != len(set(payload.line_ids))):
+        raise HTTPException(422, "Invalid line selection")
+    values = payload.equipment.model_dump()
+    values["module_code"] = values["module_code"].upper()
+    if values["module_code"] == "FMIR":
+        values["module_code"] = "DSIR"
+    if values["module_code"] not in {m["code"] for m in MODULES}:
+        raise HTTPException(422, "Select an existing register")
+    values["asset_type"] = values["asset_type"].upper().replace(" ", "_")
+    rows = []
+    for line in lines:
+        code = f'{values["asset_code"].upper()}-L{line.id}'
+        if len(code) > 80:
+            raise HTTPException(422, "Generated equipment tag exceeds 80 characters")
+        row_values = {**values, "asset_code": code, "location": line.name,
+                      "notes": ((values["notes"] or "") + f"\nRegistered by {admin.username}").strip()}
+        rows.append(AssetRegistry(**row_values, status="REGISTERED"))
+    try:
+        db.add_all(rows)
+        db.flush()
+        result = [{"id": row.id, "asset_code": row.asset_code, "location": row.location} for row in rows]
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Duplicate equipment tag; no equipment was created")
+    return {"created": len(result), "assets": result}
