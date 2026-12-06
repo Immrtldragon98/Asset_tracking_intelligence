@@ -1,3 +1,6 @@
+import os
+import secrets
+from fastapi import Header
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -66,7 +69,10 @@ def me(user: User = Depends(get_current_user)):
 
 
 @router.post("/bootstrap-admin", status_code=201)
-def bootstrap_admin(payload: UserCreateSchema, db: Session = Depends(get_db)):
+def bootstrap_admin(payload: UserCreateSchema, db: Session = Depends(get_db), setup_token: str = Header(default="", alias="X-Setup-Token")):
+    expected = os.getenv("ATI_BOOTSTRAP_TOKEN")
+    if not expected or not secrets.compare_digest(setup_token.encode(), expected.encode()):
+        raise HTTPException(403, "Secure administrator setup required")
     if db.query(User).count() > 0:
         raise HTTPException(409, "Admin setup is already complete")
     username = payload.username.strip()
