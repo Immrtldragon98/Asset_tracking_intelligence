@@ -55,3 +55,33 @@ def create(payload:PersonnelInput,db:Session=Depends(get_db),user:User=Depends(r
         db.rollback()
         raise HTTPException(409,"Employee code or linked login already registered")
     return serialize(db,p)
+
+class PersonnelUpdate(PersonnelInput):
+    active: bool = True
+
+@router.get("/admin")
+def admin_list(db:Session=Depends(get_db),user:User=Depends(require_admin)):
+    return [serialize(db,p) for p in db.query(MaintenancePersonnel).order_by(MaintenancePersonnel.full_name).all()]
+
+@router.put("/{personnel_id}")
+def update(personnel_id:int,payload:PersonnelUpdate,db:Session=Depends(get_db),user:User=Depends(require_admin)):
+    p=db.query(MaintenancePersonnel).filter_by(id=personnel_id).with_for_update().first()
+    if not p:
+        raise HTTPException(404,"Employee not found")
+    if payload.employee_code != p.employee_code:
+        raise HTTPException(422,"Employee code is immutable to preserve maintenance history")
+    if payload.username and not db.query(User).filter_by(username=payload.username).first():
+        raise HTTPException(422,"Linked login does not exist")
+    if set(payload.roles)-{"TECHNICIAN"} and not payload.username:
+        raise HTTPException(422,"Privileged personnel require a linked login")
+    try:
+        p.full_name=payload.full_name
+        p.username=payload.username
+        p.active=payload.active
+        db.query(MaintenancePersonnelRole).filter_by(personnel_id=p.id).delete()
+        db.add_all([MaintenancePersonnelRole(personnel_id=p.id,role=r) for r in set(payload.roles)])
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,"Linked login already registered")
+    return serialize(db,p)
