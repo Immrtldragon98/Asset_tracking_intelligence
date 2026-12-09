@@ -3,7 +3,10 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, AwareDatetime, field_validator
 from sqlalchemy.orm import Session
-from app.auth.dependencies import require_operator, require_admin
+from app.auth.dependencies import require_operator, get_current_user
+from app.api.routes.maintenance_personnel import authorize
+from app.models.maintenance_personnel import MaintenancePersonnel, MaintenancePersonnelRole
+from app.services.shift_clock import shift_windows
 from app.database.session import get_db
 from app.models.asset_registry import AssetRegistry
 from app.models.equipment_problem import EquipmentProblem
@@ -56,14 +59,20 @@ def output(row):
     return {c.name: getattr(row, c.name) for c in row.__table__.columns}
 
 @router.get("")
-def list_problems(asset_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(require_operator)):
+def list_problems(asset_id: int | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     q = db.query(EquipmentProblem)
     if asset_id is not None:
         q = q.filter_by(asset_id=asset_id)
     return [output(row) for row in q.order_by(EquipmentProblem.id.desc()).all()]
 
 @router.post("", status_code=201)
-def report(payload: ProblemInput, db: Session = Depends(get_db), user: User = Depends(require_operator)):
+def report(payload: ProblemInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    authorize(db, user, {"SUPERVISOR", "SHIFT_INCHARGE"})
+    person = db.query(MaintenancePersonnel).filter_by(username=payload.shift_incharge, active=True).first()
+    if not person or not db.query(MaintenancePersonnelRole).filter_by(personnel_id=person.id, role="SHIFT_INCHARGE").first():
+        raise HTTPException(422, "Select a registered shift in-charge")
+    if payload.shift not in {w["shift"] for w in shift_windows(datetime.now(timezone.utc))}:
+        raise HTTPException(422, "Selected shift is not currently active")
     if not db.get(AssetRegistry, payload.asset_id):
         raise HTTPException(404, "Equipment not found")
     row = EquipmentProblem(**payload.model_dump(), reported_by=user.username)
@@ -73,7 +82,10 @@ def report(payload: ProblemInput, db: Session = Depends(get_db), user: User = De
     return output(row)
 
 @router.post("/{problem_id}/schedule")
-def schedule(problem_id: int, payload: PlanInput, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def schedule(problem_id: int, payload: PlanInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    authorize(db, user, {"MAINTENANCE_ENGINEER"}, admin=True)
+    if not db.query(MaintenancePersonnel).filter_by(employee_code=payload.assigned_to.strip(), active=True).first():
+        raise HTTPException(422, "Select a registered assignee employee code")
     row = locked_problem(db, problem_id)
     if row.status != "OPEN" or row.schedule_id:
         raise HTTPException(409, "Problem already scheduled")
@@ -93,7 +105,10 @@ def schedule(problem_id: int, payload: PlanInput, db: Session = Depends(get_db),
     return output(row)
 
 @router.post("/{problem_id}/resolve")
-def resolve(problem_id: int, payload: ResolutionInput, db: Session = Depends(get_db), user: User = Depends(require_operator)):
+def resolve(problem_id: int, payload: ResolutionInput, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    authorize(db, user, {"SUPERVISOR", "SHIFT_INCHARGE", "MAINTENANCE_ENGINEER"})
+    if not db.query(MaintenancePersonnel).filter_by(employee_code=payload.resolved_by, active=True).first():
+        raise HTTPException(422, "Select a registered resolver employee code")
     row = locked_problem(db, problem_id)
     if row.status not in {"OPEN", "SCHEDULED"}:
         raise HTTPException(409, "Problem already resolved")
@@ -124,10 +139,9 @@ def resolve(problem_id: int, payload: ResolutionInput, db: Session = Depends(get
     return output(row)
 
 @router.post("/{problem_id}/close")
-def close(problem_id: int, db: Session = Depends(get_db), user: User = Depends(require_operator)):
+def close(problem_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     row = locked_problem(db, problem_id)
-    if user.username != row.shift_incharge:
-        raise HTTPException(403, "Recorded shift in-charge must verify closure")
+    authorize(db, user, {"SHIFT_INCHARGE", "MAINTENANCE_ENGINEER"})
     work = db.query(MaintenanceSchedule).filter_by(id=row.schedule_id).with_for_update().first() if row.schedule_id else None
     if row.status != "RESOLVED" or not work or work.status != "COMPLETED" or not row.corrective_action or not row.resolved_by or not row.resolved_at:
         raise HTTPException(409, "Completed maintenance and resolution evidence required")
