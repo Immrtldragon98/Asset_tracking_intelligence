@@ -43,7 +43,7 @@ function Workspace(){
  const area=(name:string,title:string)=><label className="block">{title}<textarea className="input-class" name={name} required rows={3}/></label>;
  const button=(title:string)=><button className="dsr-btn" disabled={busy||loading||!user}>{busy?"Saving…":title}</button>;
  return <main className="enterprise-page">
- <header className="enterprise-heading"><div><h1>Equipment problem control</h1><p>Report, schedule, resolve and verify equipment problems.</p></div><button className="dsr-btn" onClick={()=>void load()} disabled={busy||loading}>Refresh</button></header>
+ <header className="enterprise-heading"><div><a href="/maintenance-personnel" className="underline">Maintenance personnel register</a><h1>Equipment problem control</h1><p>Report, schedule, resolve and verify equipment problems.</p></div><button className="dsr-btn" onClick={()=>void load()} disabled={busy||loading}>Refresh</button></header>
  <nav className="workspace-tabs flex-wrap">{tabs.map((t,i)=><button key={t} aria-pressed={tab===i} onClick={()=>{setTab(i);setSelected(null);}}>{t}</button>)}</nav>
  {error&&<p role="alert" className="workspace-notice">{error}</p>}{loading&&<p role="status">Loading equipment and problems…</p>}
  <div className="workspace-toolbar"><label>Line / location<select className="input-class" value={line} onChange={e=>{setLine(e.target.value);setAsset("");}}><option value="">All locations</option>{Array.from(new Set(assets.map(a=>a.location).filter(Boolean))).map(l=><option key={l}>{l}</option>)}</select></label>
