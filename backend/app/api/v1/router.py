@@ -32,3 +32,6 @@ api_router.include_router(equipment_problems.router, prefix="/equipment-problems
 
 from app.api.routes import maintenance_personnel
 api_router.include_router(maintenance_personnel.router, prefix="/maintenance-personnel", tags=["Maintenance Personnel"])
+
+from app.api.routes import llf
+api_router.include_router(llf.router, prefix="/llf", tags=["Shift LLF"])
