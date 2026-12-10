@@ -2,7 +2,7 @@ name: Maintenance release checks
 on:
   pull_request:
   push:
-    branches: [feature/ati-p1-completion]
+    branches: [feature/ati-p1-completion, feature/ati-llf-handover, main]
   workflow_dispatch:
 jobs:
   backend:
@@ -37,6 +37,7 @@ jobs:
         run: alembic heads --verbose
       - run: python -m compileall -q app
       - run: alembic upgrade head
+      - run: python -m scripts.check_llf_schema
       - run: python -m scripts.check_maintenance_schema
   frontend:
     runs-on: ubuntu-latest
