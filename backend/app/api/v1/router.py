@@ -26,3 +26,9 @@ api_router.include_router(intelligence.router, prefix="/intelligence", tags=["Ca
 api_router.include_router(investigation.router, prefix="/investigation", tags=["Stand Life Investigation"])
 api_router.include_router(system.router, prefix="/system", tags=["System Status"])
 api_router.include_router(pm.router, prefix="/pm", tags=["PM Schedule"])
+
+from app.api.routes import equipment_problems
+api_router.include_router(equipment_problems.router, prefix="/equipment-problems", tags=["Equipment Problems"])
+
+from app.api.routes import maintenance_personnel
+api_router.include_router(maintenance_personnel.router, prefix="/maintenance-personnel", tags=["Maintenance Personnel"])

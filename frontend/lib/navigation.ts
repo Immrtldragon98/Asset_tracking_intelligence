@@ -106,7 +106,7 @@ const PLANT: NavGroup[] = [
     { name: "DIR · Drives", href: "/dir", icon: Zap },
     { name: "SSIR · Screw Shafts", href: "/ssir", icon: Settings2 },
   ] },
-  { name: "Plant reliability", items: [{ name: "Equipment life & history", href: "/reliability", icon: BrainCircuit }, { name: "Maintenance schedule", href: "/maintenance", icon: CalendarDays }] },
+  { name: "Plant reliability", items: [{ name: "Equipment problems", href: "/equipment-problems", icon: Wrench }, { name: "Equipment life & history", href: "/reliability", icon: BrainCircuit }, { name: "Maintenance schedule", href: "/maintenance", icon: CalendarDays }] },
   { name: "System", items: [
     { name: "System status", href: "/system-status", icon: Gauge },
     { name: "Settings", href: "/settings", icon: Settings2 },

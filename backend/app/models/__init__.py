@@ -22,3 +22,7 @@ from app.models.maintenance_alert import MaintenanceAlert
 from app.models.maintenance_schedule import MaintenanceSchedule
 
 from app.models.reliability_intelligence import ComponentLifecycle, ReliabilityEvent
+
+from app.models.equipment_problem import EquipmentProblem
+
+from app.models.maintenance_personnel import MaintenancePersonnel, MaintenancePersonnelRole

@@ -19,7 +19,7 @@ from app.models.pm_activity import PMActivity
 from app.services.groq_ai import ask_groq
 
 router = APIRouter()
-MODULES = {"ALL", "DSIR", "RMIR", "MIR", "DIR", "SSIR"}
+MODULES = {"ALL", "DSIR", "RMIR", "MIR", "DIR", "SSIR", "CWIR", "GENERAL"}
 EVENT_TYPES = {"MAINTENANCE", "BREAKDOWN", "INSPECTION", "REPAIR", "COMPONENT_CHANGE", "STAND_CHANGE", "PM", "OBSERVATION", "OTHER"}
 COMPONENT_TYPES = {"STAND", "ROLL", "ENTRY_GUIDE", "GEARBOX", "GB", "MOTOR", "FLOATING_SHAFT", "COUPLER", "COUPLER_MOTOR_SIDE", "COUPLER_GB_SIDE", "BEARING", "OIL_SEAL", "SLEEVE", "SHAFT", "SCREW_SHAFT", "DRIVE", "VFD", "WINDING", "PUMP", "OTHER"}
 
@@ -45,10 +45,11 @@ class ComponentInput(BaseModel):
     @model_validator(mode="after")
     def validate_values(self):
         self.module_code = self.module_code.strip().upper()
+        if self.module_code == "FMIR": self.module_code = "DSIR"
         self.component_type = self.component_type.strip().upper().replace(" ", "_")
         if self.module_code not in MODULES - {"ALL"}:
-            raise ValueError("Select DSIR, RMIR, MIR, DIR or SSIR")
-        if self.component_type not in COMPONENT_TYPES:
+            raise ValueError("Select an existing register")
+        if not self.component_type or len(self.component_type) > 80:
             raise ValueError("Unsupported component type")
         if self.removed_on and self.removed_on < self.installed_on:
             raise ValueError("Removed date cannot be before installed date")
@@ -84,6 +85,7 @@ class EventInput(BaseModel):
     @model_validator(mode="after")
     def validate_values(self):
         self.module_code = self.module_code.strip().upper()
+        if self.module_code == "FMIR": self.module_code = "DSIR"
         self.event_type = self.event_type.strip().upper()
         self.verification_status = self.verification_status.strip().upper()
         if self.module_code not in MODULES - {"ALL"}:
@@ -104,7 +106,7 @@ def component_out(x):
     days = ((x.removed_on or date.today()) - x.installed_on).days
     hours = None
     if x.operating_hours_at_install is not None and x.operating_hours_at_removal is not None:
-        hours = round(x.operating_hours_at_removal - x.operating_hours_at_install, 1)
+        hours = round(x.operating_hours_at_removal - x.operating_hours_at_install, 1) if x.operating_hours_at_removal >= x.operating_hours_at_install else None
     return {
         "id": x.id, "module_code": x.module_code, "line_name": x.line_name,
         "position_number": x.position_number, "stand_code": x.stand_code, "asset_code": x.asset_code,
@@ -129,6 +131,7 @@ def event_out(x):
 @router.get("/components")
 def list_components(module: str = "ALL", line: Optional[str] = None, component_type: Optional[str] = None,
                     active_only: bool = False, db: Session = Depends(get_db)):
+    if module.upper() == "FMIR": module = "DSIR"
     q = db.query(ComponentLifecycle)
     if module.upper() != "ALL": q = q.filter(ComponentLifecycle.module_code == module.upper())
     if line: q = q.filter(ComponentLifecycle.line_name == line.upper())
@@ -149,6 +152,7 @@ def create_component(payload: ComponentInput, db: Session = Depends(get_db), use
 def list_events(module: str = "ALL", line: Optional[str] = None, position: Optional[int] = None,
                 component: Optional[str] = None, qtext: Optional[str] = None, limit: int = 500,
                 db: Session = Depends(get_db)):
+    if module.upper() == "FMIR": module = "DSIR"
     q = db.query(ReliabilityEvent)
     if module.upper() != "ALL": q = q.filter(ReliabilityEvent.module_code == module.upper())
     if line: q = q.filter(ReliabilityEvent.line_name == line.upper())
@@ -172,7 +176,7 @@ def list_events(module: str = "ALL", line: Optional[str] = None, position: Optio
         if line: legacy_q = legacy_q.filter(Line.name == line.upper())
         if position: legacy_q = legacy_q.filter(Position.position_number == position)
         for ev, pos, ln, installed in legacy_q.order_by(StandChangeEvent.changed_at.desc()).limit(300).all():
-            legacy_module = "RMIR" if ln.name.upper().startswith("WRM") else "DSIR"
+            legacy_module = "DSIR"
             if module.upper() not in {"ALL", legacy_module}: continue
             results.append({
                 "id": -1000000 - ev.id, "module_code": legacy_module, "event_at": ev.changed_at.isoformat(),
@@ -191,7 +195,7 @@ def list_events(module: str = "ALL", line: Optional[str] = None, position: Optio
         if line: pm_q = pm_q.filter(PMActivity.line_name == line.upper())
         if position: pm_q = pm_q.filter(PMActivity.position_number == position)
         for pm in pm_q.order_by(PMActivity.planned_date.desc(), PMActivity.id.desc()).limit(300).all():
-            legacy_module = "RMIR" if (pm.line_name or "").upper().startswith("WRM") else "DSIR"
+            legacy_module = "DSIR"
             if module.upper() not in {"ALL", legacy_module}: continue
             if component and (pm.component or "").upper().replace(" ", "_") != component.upper().replace(" ", "_"):
                 continue
@@ -218,6 +222,7 @@ def list_events(module: str = "ALL", line: Optional[str] = None, position: Optio
 @router.post("/ask")
 def ask_reliability(payload: AnalyseInput, db: Session = Depends(get_db)):
     module = payload.module_code.strip().upper()
+    if module == "FMIR": module = "DSIR"
     if module not in MODULES:
         raise HTTPException(400, "Invalid register")
     terms = [x for x in re.findall(r"[A-Za-z0-9_-]{3,}", payload.text.lower()) if x not in {"what","when","where","which","about","before","after","failure","breakdown"}][:8]
@@ -252,7 +257,7 @@ def ask_reliability(payload: AnalyseInput, db: Session = Depends(get_db)):
             StandAsset, StandChangeEvent.installed_stand_id == StandAsset.id
         ).order_by(StandChangeEvent.changed_at.desc()).limit(30).all()
         for event, position, line, stand in legacy:
-            legacy_module = "RMIR" if line.name.upper().startswith("WRM") else "DSIR"
+            legacy_module = "DSIR"
             if module not in {"ALL", legacy_module}: continue
             context_rows.append({"date": event.changed_at.isoformat(), "register": legacy_module,
                 "line": line.name, "position": position.position_number, "stand": stand.code,
@@ -262,7 +267,7 @@ def ask_reliability(payload: AnalyseInput, db: Session = Depends(get_db)):
     if module in {"ALL", "DSIR", "RMIR"}:
         pm_rows = db.query(PMActivity).order_by(PMActivity.planned_date.desc()).limit(30).all()
         for row in pm_rows:
-            legacy_module = "RMIR" if (row.line_name or "").upper().startswith("WRM") else "DSIR"
+            legacy_module = "DSIR"
             if module not in {"ALL", legacy_module}: continue
             context_rows.append({"date": row.planned_date.isoformat(), "register": legacy_module,
                 "line": row.line_name, "position": row.position_number, "stand": row.stand_code,
@@ -293,6 +298,7 @@ def create_event(payload: EventInput, db: Session = Depends(get_db), user: User 
 @router.post("/analyse")
 def analyse_message(payload: AnalyseInput):
     module = payload.module_code.strip().upper()
+    if module == "FMIR": module = "DSIR"
     if module not in MODULES - {"ALL"}: raise HTTPException(400, "Invalid register")
     prompt = f"""Extract industrial maintenance facts from the source message as strict JSON with one object: {{\"events\":[...],\"components\":[...]}}.
 Never invent facts. Preserve dates only when explicitly written; date format DD/MM/YYYY should be converted to YYYY-MM-DD. If date is absent use null. One event per distinct failure, inspection, repair, or component change. Each event keys: event_at (ISO datetime or date or null), line_name, position_number, stand_code, asset_code, equipment, component_type, event_type (BREAKDOWN/INSPECTION/REPAIR/COMPONENT_CHANGE/STAND_CHANGE/PM/OBSERVATION/OTHER), failure_mode, symptoms, suspected_cause, confirmed_cause, action_taken, part_removed, part_installed, downtime_minutes, operating_hours, ai_summary, ai_confidence (0-1), verification_status (AI_REVIEW). Component types may include STAND, ROLL, ENTRY_GUIDE, GEARBOX, MOTOR, FLOATING_SHAFT, COUPLER_MOTOR_SIDE, COUPLER_GB_SIDE, BEARING, OIL_SEAL, SLEEVE, SHAFT, SCREW_SHAFT, DRIVE, VFD, OTHER. Each component keys: line_name, position_number, stand_code, asset_code, component_type, component_side, serial_number, installed_on, removed_on, operating_hours_at_install, operating_hours_at_removal, removal_reason, condition_on_removal, work_done. Only include a component record when an install/replacement date is explicitly known. Do not treat suspected causes as confirmed. Do not fabricate missing dates, equipment IDs, hours, or people. module_code is {module}.
