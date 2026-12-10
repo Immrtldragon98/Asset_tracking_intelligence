@@ -5,7 +5,7 @@ import { API_BASE_URL, fetchApi } from "@/lib/api";
 import { getToken, getUser } from "@/lib/auth";
 type Person = {id:number; employee_code:string; full_name:string; username?:string; roles:string[]};
 type Asset = {id:number; asset_code:string; name:string; location?:string};
-type Problem = {id:number; asset_id:number; source:string; description:string; shift:string; shift_incharge:string; status:string; reported_at:string; schedule_id?:number; resolved_by?:string; corrective_action?:string; resolved_at?:string; verified_by?:string};
+type Problem = {id:number; asset_id:number; source:string; description:string; shift:string; shift_incharge:string; status:string; reported_at:string; schedule_id?:number; resolved_by?:string; corrective_action?:string; resolved_at?:string; verified_by?:string; downtime_minutes?:number|null; production_loss_tonnes?:number|null};
 const tabs = ["Report", "Open problems", "Maintenance planner", "Shift verification", "Breakdown history"];
 const date = (s:string) => new Date(s).toISOString();
 function Workspace(){
@@ -55,12 +55,12 @@ function Workspace(){
  <button className="dsr-btn" disabled={!asset||busy||loading||!canReport}>Report problem</button></form>}
  {tab!==0&&<section className="space-y-3">{!loading&&!visible.length&&<p>No matching problems.</p>}{visible.map(p=><article key={p.id} className="border border-slate-700 rounded-lg p-4 space-y-2">
  <h2 className="font-semibold">#{p.id} · {label(p.asset_id)}</h2><p>{p.source} · {p.status} · Shift {p.shift}</p><p>{p.description}</p><p className="text-sm text-slate-400">Reported {new Date(p.reported_at).toLocaleString()} · In-charge: {p.shift_incharge} · Schedule: {p.schedule_id||"Not linked"}</p>
- {p.resolved_by&&<p>Resolved by {p.resolved_by}: {p.corrective_action}</p>}{p.verified_by&&<p>Verified by {p.verified_by}</p>}
+ {p.source==="BREAKDOWN"&&<p>Downtime: {p.downtime_minutes ?? "Not recorded"} min · Production loss: {p.production_loss_tonnes ?? "Not recorded"} t</p>}{p.resolved_by&&<p>Resolved by {p.resolved_by}: {p.corrective_action}</p>}{p.verified_by&&<p>Verified by {p.verified_by}</p>}
  {tab===2&&p.status==="OPEN"&&canPlan&&<button className="dsr-btn" onClick={()=>setSelected(p.id)}>Schedule work</button>}
  {tab===1&&(p.status==="SCHEDULED"||(p.status==="OPEN"&&p.source==="BREAKDOWN"))&&<button className="dsr-btn" onClick={()=>setSelected(p.id)}>Record resolution</button>}
  {tab===3&&<form onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/close",()=>({}))}><button className="dsr-btn" disabled={busy||!canClose}>Verify and close</button></form>}
  {selected===p.id&&tab===2&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/schedule",f=>({start_at:date(String(f.get("start"))),end_at:date(String(f.get("end"))),assigned_to:f.get("assigned"),work_scope:f.get("scope")}))}>{field("start","Planned start","datetime-local")}{field("end","Planned end","datetime-local")}{personField("assigned","Assigned person")}{area("scope","Work scope")}{button("Save schedule")}</form>}
- {selected===p.id&&tab===1&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/resolve",f=>({resolved_at:date(String(f.get("resolved_at"))),resolved_by:f.get("resolved_by"),corrective_action:f.get("action")}))}>{field("resolved_at","Actual completion","datetime-local")}{personField("resolved_by","Person who solved problem")}{area("action","Corrective action")}{button("Save resolution")}</form>}
+ {selected===p.id&&tab===1&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/resolve",f=>({resolved_at:date(String(f.get("resolved_at"))),resolved_by:f.get("resolved_by"),corrective_action:f.get("action"),...(p.source==="BREAKDOWN"?{downtime_minutes:Number(f.get("downtime")),production_loss_tonnes:Number(f.get("loss"))}:{})}))}>{field("resolved_at","Actual completion","datetime-local")}{personField("resolved_by","Person who solved problem")}{area("action","Corrective action")}{p.source==="BREAKDOWN"&&<><label>Downtime (minutes)<input className="input-class" name="downtime" type="number" min="0" step="1" required/></label><label>Production loss (tonnes)<input className="input-class" name="loss" type="number" min="0" step="any" required/></label></>}{button("Save resolution")}</form>}
  </article>)}</section>}
  </main>;
 }
