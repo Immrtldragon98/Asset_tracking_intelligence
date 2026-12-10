@@ -39,6 +39,8 @@ class ResolutionInput(BaseModel):
     corrective_action: str = Field(min_length=1, max_length=4000)
     resolved_by: str = Field(min_length=1, max_length=100)
     resolved_at: AwareDatetime
+    downtime_minutes: int | None = Field(default=None, ge=0, le=2147483647)
+    production_loss_tonnes: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     @field_validator("corrective_action", "resolved_by")
     @classmethod
@@ -114,6 +116,13 @@ def resolve(problem_id: int, payload: ResolutionInput, db: Session = Depends(get
         raise HTTPException(409, "Problem already resolved")
     if payload.resolved_at > datetime.now(timezone.utc):
         raise HTTPException(422, "Resolution cannot be in the future")
+    if row.source == "BREAKDOWN":
+        if payload.downtime_minutes is None or payload.production_loss_tonnes is None:
+            raise HTTPException(422, "Breakdown downtime and production loss required")
+        row.downtime_minutes = payload.downtime_minutes
+        row.production_loss_tonnes = payload.production_loss_tonnes
+    elif payload.downtime_minutes is not None or payload.production_loss_tonnes is not None:
+        raise HTTPException(422, "Metrics apply only to breakdowns")
     if not row.schedule_id:
         if row.source != "BREAKDOWN":
             raise HTTPException(409, "Schedule maintenance first")
