@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Column, DateTime, ForeignKey, Float, Integer, String, Text, func
 from app.database.session import Base
 
 class EquipmentProblem(Base):
@@ -18,3 +18,6 @@ class EquipmentProblem(Base):
     resolved_at = Column(DateTime(timezone=True))
     verified_by = Column(String(100))
     closed_at = Column(DateTime(timezone=True))
+
+    downtime_minutes = Column(Integer)
+    production_loss_tonnes = Column(Float)
