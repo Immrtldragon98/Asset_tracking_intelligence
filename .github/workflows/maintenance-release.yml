@@ -2,7 +2,7 @@ name: Maintenance release checks
 on:
   pull_request:
   push:
-    branches: [feature/ati-p1-completion]
+    branches: [feature/ati-p1-completion, feature/ati-llf-handover, main]
   workflow_dispatch:
 jobs:
   backend:
@@ -36,7 +36,16 @@ jobs:
       - name: Discover migration heads
         run: alembic heads --verbose
       - run: python -m compileall -q app
+      - run: alembic upgrade 20261210_breakdown_metrics
+      - name: Seed existing equipment before LLF upgrade
+        run: |
+          PGPASSWORD=test-only psql -h localhost -U ati -d ati_test -v ON_ERROR_STOP=1 -c "INSERT INTO asset_registry (asset_code,name,asset_type,module_code,status,operating_hours,lifetime_hours,criticality) VALUES ('CI-PRESERVE','Existing equipment','MOTOR','MIR','ACTIVE',123,456,'HIGH')"
       - run: alembic upgrade head
+      - name: Verify existing equipment survives
+        run: |
+          test "$(PGPASSWORD=test-only psql -h localhost -U ati -d ati_test -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM asset_registry WHERE asset_code='CI-PRESERVE' AND name='Existing equipment' AND operating_hours=123 AND lifetime_hours=456")" = "1"
+      - run: python -m scripts.check_llf_schema
+      - run: python -m scripts.check_llf_flow
       - run: python -m scripts.check_maintenance_schema
   frontend:
     runs-on: ubuntu-latest

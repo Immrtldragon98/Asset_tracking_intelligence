@@ -84,8 +84,12 @@ async function noOverflow(page){const sizes=await page.evaluate(()=>({width:docu
   await page.goto(base+"/maintenance?job=1");
   await page.getByRole("heading",{name:"Gearbox inspection",exact:true}).waitFor();
   await text(page.locator(".maintenance-detail-section"),"Inspect coupling and gearbox condition");
-  await page.getByRole("button",{name:"Plan maintenance",exact:true}).click();
-  await page.getByRole("dialog",{name:"Plan maintenance window"}).waitFor();
+  await page.getByRole("button",{name:"Add activity",exact:true}).click();
+  await page.getByRole("dialog",{name:"Add maintenance activity"}).waitFor();
+  await page.getByLabel("Work title").fill("Regression inspection");
+  await page.getByLabel("Activity date & time").fill("2026-12-10T10:00");
+  await page.getByRole("button",{name:"Save activity",exact:true}).click();
+  await text(page.getByRole("dialog"),"Fixture rejected");
   await page.keyboard.press("Escape");
 
   await page.goto(base+"/operations");
