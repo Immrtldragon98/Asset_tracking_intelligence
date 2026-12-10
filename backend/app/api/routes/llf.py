@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.auth.dependencies import get_current_user
 from app.api.routes.maintenance_personnel import authorize
-from app.api.routes.equipment_problems import ProblemInput, report
 from app.models.asset_registry import AssetRegistry
 from app.models.maintenance_personnel import MaintenancePersonnel, MaintenancePersonnelRole
 from app.services.shift_clock import shift_windows
@@ -40,7 +39,9 @@ def submit(p: Inspection, db: Session = Depends(get_db), user=Depends(get_curren
     now=datetime.now(timezone.utc)
     window=next((w for w in shift_windows(now) if w["shift"]==p.shift),None)
     if not window: raise HTTPException(422,"Shift not active")
-    if not db.get(AssetRegistry,p.asset_id): raise HTTPException(404,"Equipment not found")
+    asset=db.get(AssetRegistry,p.asset_id)
+    if not asset: raise HTTPException(404,"Equipment not found")
+    if asset.status != "ACTIVE": raise HTTPException(422,"Equipment is not active")
     person=db.query(MaintenancePersonnel).filter_by(username=p.shift_incharge,active=True).first()
     if not person or not db.query(MaintenancePersonnelRole).filter_by(personnel_id=person.id,role="SHIFT_INCHARGE").first():
         raise HTTPException(422,"Registered shift in-charge required")
