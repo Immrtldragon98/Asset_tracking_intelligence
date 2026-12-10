@@ -38,6 +38,7 @@ jobs:
       - run: python -m compileall -q app
       - run: alembic upgrade head
       - run: python -m scripts.check_llf_schema
+      - run: python -m scripts.check_llf_flow
       - run: python -m scripts.check_maintenance_schema
   frontend:
     runs-on: ubuntu-latest
