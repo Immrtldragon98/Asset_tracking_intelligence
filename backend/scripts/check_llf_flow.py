@@ -9,7 +9,19 @@ from app.database.session import engine
 from app.models.asset_registry import AssetRegistry
 from app.models.maintenance_personnel import MaintenancePersonnel, MaintenancePersonnelRole
 from app.api.routes.llf import Inspection, submit, inspections, handover
-from app.services.shift_clock import shift_windows
+from app.services.shift_clock import shift_windows, IST
+
+def check_boundaries():
+    cases = [(5,59,{"C"}),(6,0,{"A"}),(8,59,{"A"}),(9,0,{"A","G"}),(13,59,{"A","G"}),(14,0,{"B","G"}),(17,59,{"B","G"}),(18,0,{"B"}),(21,59,{"B"}),(22,0,{"C"}),(0,0,{"C"})]
+    for hour, minute, expected in cases:
+        at = datetime(2026,12,12,hour,minute,tzinfo=IST)
+        windows = shift_windows(at.astimezone(timezone.utc))
+        assert {w["shift"] for w in windows} == expected, (at, windows)
+        for w in windows:
+            assert w["start_at"] <= at < w["end_at"]
+            assert w["shift_date"] == ("2026-12-11" if hour < 6 else "2026-12-12")
+
+check_boundaries()
 
 def reject(code, fn):
     try: fn()
@@ -29,10 +41,26 @@ with Session(engine) as db:
     normal=Inspection(asset_id=assets[0].id,shift=shift,condition="NORMAL",notes="",shift_incharge=tag)
     abnormal=Inspection(asset_id=assets[1].id,shift=shift,condition="ABNORMAL",notes="Leakage",shift_incharge=tag)
     reject(403,lambda:submit(normal,db,SimpleNamespace(username="unregistered",role_id=1)))
+    for role in ("SUPERVISOR","MAINTENANCE_ENGINEER","TECHNICIAN"):
+        username = tag + "-" + role
+        p = MaintenancePersonnel(employee_code=username,full_name=role,username=username,active=True)
+        db.add(p); db.flush()
+        db.add(MaintenancePersonnelRole(personnel_id=p.id,role=role))
+        db.commit()
+        actor = SimpleNamespace(username=username,role_id=2)
+        if role == "SUPERVISOR":
+            # A nonexistent asset is reached only after authorization succeeds.
+            reject(404,lambda:submit(normal.model_copy(update={"asset_id":-1}),db,actor))
+        else:
+            reject(403,lambda:submit(normal,db,actor))
     assert submit(normal,db,user)["problem_id"] is None
     linked=submit(abnormal,db,user)["problem_id"]
     assert linked
+    before = db.execute(text("SELECT * FROM llf_inspections WHERE asset_id=:id"),{"id":assets[1].id}).mappings().all()
     reject(409,lambda:submit(abnormal,db,user))
+    after = db.execute(text("SELECT * FROM llf_inspections WHERE asset_id=:id"),{"id":assets[1].id}).mappings().all()
+    assert before == after and len(after) == 1
+    assert after[0]["problem_id"] == linked
     assert db.execute(text("SELECT count(*) FROM equipment_problems WHERE asset_id=:id"),{"id":assets[1].id}).scalar_one()==1
     assert linked in {r["id"] for r in handover(db,user)}
     assert {assets[0].id,assets[1].id} <= {r["asset_id"] for r in inspections(db,user)["inspections"]}
