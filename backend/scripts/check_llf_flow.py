@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from uuid import uuid4
 from datetime import datetime, timezone
+from unittest.mock import patch
 from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -63,5 +64,15 @@ with Session(engine) as db:
     assert after[0]["problem_id"] == linked
     assert db.execute(text("SELECT count(*) FROM equipment_problems WHERE asset_id=:id"),{"id":assets[1].id}).scalar_one()==1
     assert linked in {r["id"] for r in handover(db,user)}
+    # Advance to the next non-overlapping production shift without changing plant data.
+    from datetime import timedelta
+    current = next(w for w in shift_windows(datetime.now(timezone.utc)) if w["shift"] == shift)
+    later = current["end_at"] + timedelta(minutes=1)
+    with patch("app.api.routes.llf.datetime") as clock:
+        clock.now.return_value = later
+        next_view = inspections(db,user)
+        assert shift not in {w["shift"] for w in next_view["windows"]}
+        assert linked in {r["id"] for r in handover(db,user)}
+        assert not any(r["problem_id"] == linked for r in next_view["inspections"])
     assert {assets[0].id,assets[1].id} <= {r["asset_id"] for r in inspections(db,user)["inspections"]}
 print("LLF transaction and role checks passed")
