@@ -149,8 +149,9 @@ def resolve(problem_id: int, payload: ResolutionInput, db: Session = Depends(get
 
 @router.post("/{problem_id}/close")
 def close(problem_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = locked_problem(db, problem_id)
+    # Authorize before looking up the problem to avoid disclosing record existence/status.
     authorize(db, user, {"SHIFT_INCHARGE", "MAINTENANCE_ENGINEER"})
+    row = locked_problem(db, problem_id)
     work = db.query(MaintenanceSchedule).filter_by(id=row.schedule_id).with_for_update().first() if row.schedule_id else None
     if row.status != "RESOLVED" or not work or work.status != "COMPLETED" or not row.corrective_action or not row.resolved_by or not row.resolved_at:
         raise HTTPException(409, "Completed maintenance and resolution evidence required")
