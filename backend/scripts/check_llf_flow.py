@@ -74,5 +74,17 @@ with Session(engine) as db:
         assert shift not in {w["shift"] for w in next_view["windows"]}
         assert linked in {r["id"] for r in handover(db,user)}
         assert not any(r["problem_id"] == linked for r in next_view["inspections"])
+    inactive = AssetRegistry(asset_code=tag+"inactive",name="CI inactive",asset_type="MOTOR",module_code="MIR",status="INACTIVE")
+    db.add(inactive)
+    db.commit()
+    reject(422,lambda:submit(normal.model_copy(update={"asset_id":inactive.id}),db,user))
+    active_ids = {a[0] for a in db.query(AssetRegistry.id).filter(AssetRegistry.status=="ACTIVE").all()}
+    view = inspections(db,user)
+    for w in view["windows"]:
+        completed = {r["asset_id"] for r in view["inspections"] if r["shift"]==w["shift"] and str(r["shift_date"])==w["shift_date"]} & active_ids
+        assert {"shift":w["shift"],"shift_date":w["shift_date"],"required":len(active_ids),"completed":len(completed),"remaining":len(active_ids-completed)} in view["compliance"]
+        if w["shift"] == shift:
+            assert {assets[0].id,assets[1].id} <= completed
+    assert inactive.id not in active_ids
     assert {assets[0].id,assets[1].id} <= {r["asset_id"] for r in inspections(db,user)["inspections"]}
 print("LLF transaction and role checks passed")
