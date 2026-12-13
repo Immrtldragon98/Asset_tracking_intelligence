@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { API_BASE_URL, fetchApi } from "@/lib/api";
 import { getToken, getUser } from "@/lib/auth";
@@ -15,26 +15,32 @@ function Workspace(){
  const [people,setPeople]=useState<Person[]>([]);
  const [user,setUser]=useState<ReturnType<typeof getUser>>(null);
  const [selected,setSelected]=useState<number|null>(null);
- async function load(){
-  setLoading(true); setError("");
+ const authEpoch=useRef(0); const mounted=useRef(false);
+ async function load(epoch=authEpoch.current){
+  const token=getToken(); setLoading(true); setError("");
   try {
-   const token=getToken(); if(!token) throw new Error("Sign in to access equipment problems.");
+   if(!token) throw new Error("Sign in to access equipment problems.");
    const [catalog,response,personnel]=await Promise.all([fetchApi("/assets/catalog"),fetch(API_BASE_URL+"/equipment-problems",{headers:{Authorization:"Bearer "+token},cache:"no-store"}),fetch(API_BASE_URL+"/maintenance-personnel",{headers:{Authorization:"Bearer "+token},cache:"no-store"})]);
    if(!personnel.ok) throw new Error("Cannot load registered employees");
-   setPeople(await personnel.json());
+   const registered=await personnel.json();
    if(!response.ok) throw new Error("Cannot load problems ("+response.status+")");
-   setAssets(catalog.assets||[]); setRows(await response.json());
-  } catch(e){setRows([]);setError(e instanceof Error?e.message:String(e));} finally{setLoading(false);}
+   const problems=await response.json(); if(!mounted.current||epoch!==authEpoch.current||token!==getToken())return;
+   setPeople(registered); setAssets(catalog.assets||[]); setRows(problems);
+  } catch(e){if(mounted.current&&epoch===authEpoch.current&&token===getToken()){setRows([]);setError(e instanceof Error?e.message:String(e));}} finally{if(mounted.current&&epoch===authEpoch.current&&token===getToken())setLoading(false);}
  }
- useEffect(()=>{const refresh=()=>{setUser(getUser());setRows([]);setPeople([]);void load();};refresh();window.addEventListener("dsr-auth-change",refresh);return()=>window.removeEventListener("dsr-auth-change",refresh);},[]);
+ useEffect(()=>{mounted.current=true;const refresh=()=>{const epoch=++authEpoch.current;setUser(getUser());setRows([]);setPeople([]);setAssets([]);setSelected(null);void load(epoch);};refresh();window.addEventListener("dsr-auth-change",refresh);return()=>{mounted.current=false;++authEpoch.current;window.removeEventListener("dsr-auth-change",refresh);};},[]);
  async function submit(e:FormEvent<HTMLFormElement>, endpoint:string, body:(f:FormData)=>unknown){
-  e.preventDefault();if(busy)return;setBusy(true);setError("");
-  try{await fetchApi(endpoint,{method:"POST",body:JSON.stringify(body(new FormData(e.currentTarget)))});setSelected(null);await load();if(tab===0)setTab(1);}
-  catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  e.preventDefault();
+  const allowed=endpoint==="/equipment-problems"?canReport:endpoint.endsWith("/schedule")?canPlan:endpoint.endsWith("/resolve")?canResolve:endpoint.endsWith("/close")?canClose:false;
+  const token=getToken();const actor=getUser()?.username;const epoch=authEpoch.current;
+  if(busy||loading||!user||actor!==user.username||!token||!allowed)return;setBusy(true);setError("");
+  try{await fetchApi(endpoint,{method:"POST",body:JSON.stringify(body(new FormData(e.currentTarget)))});if(!mounted.current||epoch!==authEpoch.current||token!==getToken()||actor!==getUser()?.username)return;setSelected(null);await load(epoch);if(tab===0&&mounted.current&&epoch===authEpoch.current&&token===getToken())setTab(1);}
+  catch(e){if(mounted.current&&epoch===authEpoch.current&&token===getToken()&&actor===getUser()?.username)setError(e instanceof Error?e.message:String(e));}finally{if(mounted.current&&epoch===authEpoch.current&&token===getToken()&&actor===getUser()?.username)setBusy(false);}
  }
- const roles=people.find(p=>p.username===user?.username)?.roles||[];
+ const roles=user?.username?people.find(p=>p.username===user.username)?.roles||[]:[];
  const canReport=roles.some(r=>["SUPERVISOR","SHIFT_INCHARGE"].includes(r));
  const canPlan=user?.role==="ADMIN"||roles.includes("MAINTENANCE_ENGINEER");
+ const canResolve=roles.some(r=>["SUPERVISOR","SHIFT_INCHARGE","MAINTENANCE_ENGINEER"].includes(r));
  const canClose=roles.some(r=>["SHIFT_INCHARGE","MAINTENANCE_ENGINEER"].includes(r));
  const personField=(name:string,title:string,incharge=false)=><label className="block">{title}<select className="input-class" name={name} required defaultValue=""><option value="">Select employee</option>{people.filter(p=>!incharge||(p.username&&p.roles.includes("SHIFT_INCHARGE"))).map(p=><option key={p.id} value={incharge?p.username:p.employee_code}>{p.full_name} · {p.employee_code}</option>)}</select></label>;
  const label=(id:number)=>{const a=assets.find(a=>a.id===id);return a?a.asset_code+" · "+a.name:"Asset #"+id;};
@@ -57,10 +63,10 @@ function Workspace(){
  <h2 className="font-semibold">#{p.id} · {label(p.asset_id)}</h2><p>{p.source} · {p.status} · Shift {p.shift}</p><p>{p.description}</p><p className="text-sm text-slate-400">Reported {new Date(p.reported_at).toLocaleString()} · In-charge: {p.shift_incharge} · Schedule: {p.schedule_id||"Not linked"}</p>
  {p.source==="BREAKDOWN"&&<p>Downtime: {p.downtime_minutes ?? "Not recorded"} min · Production loss: {p.production_loss_tonnes ?? "Not recorded"} t</p>}{p.resolved_by&&<p>Resolved by {p.resolved_by}: {p.corrective_action}</p>}{p.verified_by&&<p>Verified by {p.verified_by}</p>}
  {tab===2&&p.status==="OPEN"&&canPlan&&<button className="dsr-btn" onClick={()=>setSelected(p.id)}>Schedule work</button>}
- {tab===1&&(p.status==="SCHEDULED"||(p.status==="OPEN"&&p.source==="BREAKDOWN"))&&<button className="dsr-btn" onClick={()=>setSelected(p.id)}>Record resolution</button>}
+ {tab===1&&canResolve&&(p.status==="SCHEDULED"||(p.status==="OPEN"&&p.source==="BREAKDOWN"))&&<button className="dsr-btn" onClick={()=>setSelected(p.id)}>Record resolution</button>}
  {tab===3&&<form onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/close",()=>({}))}><button className="dsr-btn" disabled={busy||!canClose}>Verify and close</button></form>}
- {selected===p.id&&tab===2&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/schedule",f=>({start_at:date(String(f.get("start"))),end_at:date(String(f.get("end"))),assigned_to:f.get("assigned"),work_scope:f.get("scope")}))}>{field("start","Planned start","datetime-local")}{field("end","Planned end","datetime-local")}{personField("assigned","Assigned person")}{area("scope","Work scope")}{button("Save schedule")}</form>}
- {selected===p.id&&tab===1&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/resolve",f=>({resolved_at:date(String(f.get("resolved_at"))),resolved_by:f.get("resolved_by"),corrective_action:f.get("action"),...(p.source==="BREAKDOWN"?{downtime_minutes:Number(f.get("downtime")),production_loss_tonnes:Number(f.get("loss"))}:{})}))}>{field("resolved_at","Actual completion","datetime-local")}{personField("resolved_by","Person who solved problem")}{area("action","Corrective action")}{p.source==="BREAKDOWN"&&<><label>Downtime (minutes)<input className="input-class" name="downtime" type="number" min="0" step="1" required/></label><label>Production loss (tonnes)<input className="input-class" name="loss" type="number" min="0" step="any" required/></label></>}{button("Save resolution")}</form>}
+ {selected===p.id&&tab===2&&canPlan&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/schedule",f=>({start_at:date(String(f.get("start"))),end_at:date(String(f.get("end"))),assigned_to:f.get("assigned"),work_scope:f.get("scope")}))}>{field("start","Planned start","datetime-local")}{field("end","Planned end","datetime-local")}{personField("assigned","Assigned person")}{area("scope","Work scope")}{button("Save schedule")}</form>}
+ {selected===p.id&&tab===1&&canResolve&&<form className="space-y-2" onSubmit={e=>void submit(e,"/equipment-problems/"+p.id+"/resolve",f=>({resolved_at:date(String(f.get("resolved_at"))),resolved_by:f.get("resolved_by"),corrective_action:f.get("action"),...(p.source==="BREAKDOWN"?{downtime_minutes:Number(f.get("downtime")),production_loss_tonnes:Number(f.get("loss"))}:{})}))}>{field("resolved_at","Actual completion","datetime-local")}{personField("resolved_by","Person who solved problem")}{area("action","Corrective action")}{p.source==="BREAKDOWN"&&<><label>Downtime (minutes)<input className="input-class" name="downtime" type="number" min="0" step="1" required/></label><label>Production loss (tonnes)<input className="input-class" name="loss" type="number" min="0" step="any" required/></label></>}{button("Save resolution")}</form>}
  </article>)}</section>}
  </main>;
 }

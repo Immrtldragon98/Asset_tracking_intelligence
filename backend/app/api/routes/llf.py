@@ -27,7 +27,12 @@ def inspections(db: Session = Depends(get_db), user=Depends(get_current_user)):
     rows = []
     for w in windows:
         rows.extend(dict(r) for r in db.execute(text("SELECT * FROM llf_inspections WHERE shift=:shift AND shift_date=CAST(:day AS date)"),{"shift":w["shift"],"day":w["shift_date"]}).mappings())
-    return {"windows":windows,"inspections":rows}
+    active_ids = {a[0] for a in db.query(AssetRegistry.id).filter(AssetRegistry.status == "ACTIVE").all()}
+    compliance = []
+    for w in windows:
+        completed = {r["asset_id"] for r in rows if r["shift"] == w["shift"] and str(r["shift_date"]) == w["shift_date"]} & active_ids
+        compliance.append({"shift": w["shift"], "shift_date": w["shift_date"], "required": len(active_ids), "completed": len(completed), "remaining": len(active_ids - completed)})
+    return {"windows":windows,"inspections":rows,"compliance":compliance}
 
 @router.get("/handover")
 def handover(db: Session = Depends(get_db), user=Depends(get_current_user)):
