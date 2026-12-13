@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState,type FormEvent} from "react";
+import {useEffect,useRef,useState,type FormEvent} from "react";
 import {fetchApi} from "@/lib/api";
 import {getToken,getUser} from "@/lib/auth";
 type Asset={id:number;asset_code:string;name:string;location?:string;status?:string};
@@ -11,13 +11,15 @@ export default function Page(){
  const [assets,A]=useState<Asset[]>([]),[people,P]=useState<Person[]>([]),[windows,W]=useState<Window[]>([]),[rows,R]=useState<Inspection[]>([]),[problems,H]=useState<Problem[]>([]);
  const [shift,S]=useState(""),[line,L]=useState(""),[asset,E]=useState(""),[error,X]=useState(""),[busy,B]=useState(false);
  const [username,U]=useState<string|undefined>(undefined);
- async function load(){try{if(!getToken())throw new Error("Sign in to access LLF.");const token=getToken();const [a,p,i,h]=await Promise.all([fetchApi("/assets/catalog"),fetchApi("/maintenance-personnel"),fetchApi("/llf"),fetchApi("/llf/handover")]);if(token!==getToken())return;A(a.assets||[]);P(p);W(i.windows);R(i.inspections);H(h);S(old=>i.windows.some((w:Window)=>w.shift===old)?old:i.windows[0]?.shift||"");}catch(e){X(String(e));}}
- useEffect(()=>{const refresh=()=>{U(getUser()?.username);A([]);P([]);W([]);R([]);H([]);E("");X("");void load();};refresh();window.addEventListener("dsr-auth-change",refresh);return()=>window.removeEventListener("dsr-auth-change",refresh);},[]);
+ const authEpoch=useRef(0);
+ const mounted=useRef(false);
+ async function load(epoch=authEpoch.current){const token=getToken();try{if(!token)throw new Error("Sign in to access LLF.");const [a,p,i,h]=await Promise.all([fetchApi("/assets/catalog"),fetchApi("/maintenance-personnel"),fetchApi("/llf"),fetchApi("/llf/handover")]);if(!mounted.current||epoch!==authEpoch.current||token!==getToken())return;A(a.assets||[]);P(p);W(i.windows);R(i.inspections);H(h);S(old=>i.windows.some((w:Window)=>w.shift===old)?old:i.windows[0]?.shift||"");}catch(e){if(mounted.current&&epoch===authEpoch.current&&token===getToken())X(String(e));}}
+ useEffect(()=>{mounted.current=true;const refresh=()=>{const epoch=++authEpoch.current;U(getUser()?.username);A([]);P([]);W([]);R([]);H([]);E("");X("");B(false);void load(epoch);};refresh();window.addEventListener("dsr-auth-change",refresh);return()=>{mounted.current=false;++authEpoch.current;window.removeEventListener("dsr-auth-change",refresh);};},[]);
  const canInspect=people.some(p=>p.username===username&&!!username&&p.roles.some(r=>["SUPERVISOR","SHIFT_INCHARGE"].includes(r)));
  const visible=assets.filter(a=>!line||a.location===line);
  const eligible=visible.filter(a=>a.status==="ACTIVE");
  const record=(id:number)=>rows.find(r=>r.asset_id===id&&r.shift===shift&&r.shift_date===windows.find(w=>w.shift===shift)?.shift_date);
- async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!canInspect||getUser()?.username!==username||!eligible.some(a=>a.id===Number(asset))||!shift||record(Number(asset)))return;B(true);X("");const f=new FormData(e.currentTarget);try{await fetchApi("/llf",{method:"POST",body:JSON.stringify({asset_id:Number(asset),shift,condition:f.get("condition"),notes:f.get("notes"),shift_incharge:f.get("incharge")})});E("");await load();}catch(e){X(String(e));}finally{B(false);}}
+ async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!canInspect||getUser()?.username!==username||!getToken()||!eligible.some(a=>a.id===Number(asset))||!shift||record(Number(asset)))return;const epoch=authEpoch.current;const token=getToken();const actor=getUser()?.username;if(!token||actor!==username)return;B(true);X("");const f=new FormData(e.currentTarget);try{await fetchApi("/llf",{method:"POST",body:JSON.stringify({asset_id:Number(asset),shift,condition:f.get("condition"),notes:f.get("notes"),shift_incharge:f.get("incharge")})});if(!mounted.current||epoch!==authEpoch.current||token!==getToken()||actor!==getUser()?.username)return;E("");await load(epoch);}catch(e){if(mounted.current&&epoch===authEpoch.current&&token===getToken()&&actor===getUser()?.username)X(String(e));}finally{if(mounted.current&&epoch===authEpoch.current&&token===getToken()&&actor===getUser()?.username)B(false);}}
  return <main className="enterprise-page space-y-4"><header className="enterprise-heading"><div><h1>Shift LLF inspection</h1><p>Inspect equipment and carry unresolved problems forward.</p><a className="underline" href="/equipment-problems">Problem control</a></div><button className="dsr-btn" onClick={()=>void load()}>Refresh</button></header>
  {error&&<p role="alert">{error}</p>}
  <label>Active shift<select className="input-class" value={shift} onChange={e=>{S(e.target.value);E("");}}>{windows.map(w=><option key={w.shift} value={w.shift}>{w.shift} · {w.shift_date}</option>)}</select></label>
