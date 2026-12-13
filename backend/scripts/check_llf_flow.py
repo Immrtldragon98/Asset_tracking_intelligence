@@ -10,6 +10,7 @@ from app.database.session import engine
 from app.models.asset_registry import AssetRegistry
 from app.models.maintenance_personnel import MaintenancePersonnel, MaintenancePersonnelRole
 from app.api.routes.llf import Inspection, submit, inspections, handover
+from app.api.routes.equipment_problems import close
 from app.services.shift_clock import shift_windows, IST
 
 def check_boundaries():
@@ -29,6 +30,14 @@ def reject(code, fn):
     except HTTPException as e:
         assert e.status_code == code, e.detail
     else: raise AssertionError("Expected rejection")
+
+# Unauthorized callers must not learn whether a problem ID exists or is closed.
+class EmptyQuery:
+    def filter_by(self, **kwargs): return self
+    def first(self): return None
+class EmptyDB:
+    def query(self, model): return EmptyQuery()
+reject(403, lambda: close(-1, EmptyDB(), SimpleNamespace(username="unregistered", role_id=2)))
 
 with Session(engine) as db:
     tag="ci-"+uuid4().hex
