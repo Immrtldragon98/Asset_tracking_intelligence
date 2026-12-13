@@ -14,26 +14,28 @@ function Workspace(){
  const [asset,setAsset]=useState(params.get("asset")||""), [line,setLine]=useState(""), [error,setError]=useState(""), [busy,setBusy]=useState(false), [loading,setLoading]=useState(true);
  const [people,setPeople]=useState<Person[]>([]);
  const [user,setUser]=useState<ReturnType<typeof getUser>>(null);
- const [selected,setSelected]=useState<number|null>(null);\n const authEpoch=useRef(0); const mounted=useRef(false);
- async function load(){
-  setLoading(true); setError("");
+ const [selected,setSelected]=useState<number|null>(null);
+ const authEpoch=useRef(0); const mounted=useRef(false);
+ async function load(epoch=authEpoch.current){
+  const token=getToken(); setLoading(true); setError("");
   try {
    if(!token) throw new Error("Sign in to access equipment problems.");
    const [catalog,response,personnel]=await Promise.all([fetchApi("/assets/catalog"),fetch(API_BASE_URL+"/equipment-problems",{headers:{Authorization:"Bearer "+token},cache:"no-store"}),fetch(API_BASE_URL+"/maintenance-personnel",{headers:{Authorization:"Bearer "+token},cache:"no-store"})]);
    if(!personnel.ok) throw new Error("Cannot load registered employees");
    const registered=await personnel.json();
    if(!response.ok) throw new Error("Cannot load problems ("+response.status+")");
-   const problems=await response.json(); if(token!==getToken())return;
+   const problems=await response.json(); if(!mounted.current||epoch!==authEpoch.current||token!==getToken())return;
    setPeople(registered); setAssets(catalog.assets||[]); setRows(problems);
-  } catch(e){setRows([]);setError(e instanceof Error?e.message:String(e));} finally{setLoading(false);}
+  } catch(e){if(mounted.current&&epoch===authEpoch.current&&token===getToken()){setRows([]);setError(e instanceof Error?e.message:String(e));}} finally{if(mounted.current&&epoch===authEpoch.current&&token===getToken())setLoading(false);}
  }
  useEffect(()=>{mounted.current=true;const refresh=()=>{const epoch=++authEpoch.current;setUser(getUser());setRows([]);setPeople([]);setAssets([]);setSelected(null);void load(epoch);};refresh();window.addEventListener("dsr-auth-change",refresh);return()=>{mounted.current=false;++authEpoch.current;window.removeEventListener("dsr-auth-change",refresh);};},[]);
  async function submit(e:FormEvent<HTMLFormElement>, endpoint:string, body:(f:FormData)=>unknown){
   e.preventDefault();
   const allowed=endpoint==="/equipment-problems"?canReport:endpoint.endsWith("/schedule")?canPlan:endpoint.endsWith("/resolve")?canResolve:endpoint.endsWith("/close")?canClose:false;
-  if(busy||loading||!user||getUser()?.username!==user.username||!getToken()||!allowed)return;setBusy(true);setError("");
-  try{await fetchApi(endpoint,{method:"POST",body:JSON.stringify(body(new FormData(e.currentTarget)))});setSelected(null);await load();if(tab===0)setTab(1);}
-  catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  const token=getToken();const actor=getUser()?.username;const epoch=authEpoch.current;
+  if(busy||loading||!user||actor!==user.username||!token||!allowed)return;setBusy(true);setError("");
+  try{await fetchApi(endpoint,{method:"POST",body:JSON.stringify(body(new FormData(e.currentTarget)))});if(!mounted.current||epoch!==authEpoch.current||token!==getToken()||actor!==getUser()?.username)return;setSelected(null);await load(epoch);if(tab===0&&mounted.current&&epoch===authEpoch.current&&token===getToken())setTab(1);}
+  catch(e){if(mounted.current&&epoch===authEpoch.current&&token===getToken()&&actor===getUser()?.username)setError(e instanceof Error?e.message:String(e));}finally{if(mounted.current&&epoch===authEpoch.current&&token===getToken()&&actor===getUser()?.username)setBusy(false);}
  }
  const roles=user?.username?people.find(p=>p.username===user.username)?.roles||[]:[];
  const canReport=roles.some(r=>["SUPERVISOR","SHIFT_INCHARGE"].includes(r));
